@@ -1163,6 +1163,74 @@ def test_normalize_strict_noul():
     print("ok  noul ausente/malformado some (nunca 0.0); 0.0 explícito passa")
 
 
+def test_mode_yaml11_boolean_not_silent():
+    """`mode: on` arrives as boolean True under Hermes' YAML 1.1 resolver.
+
+    Coercing that with str(True).lower() gave "true", which the hook treats
+    as neither auto nor on, so an enabled router silently never fired.
+    """
+    assert plugin._norm_mode(True) == "on"
+    assert plugin._norm_mode(False) == "off"
+    assert plugin._norm_mode("on") == "on"
+    assert plugin._norm_mode("ON") == "on"
+    assert plugin._norm_mode("auto") == "auto"
+    assert plugin._norm_mode("off") == "off"
+    assert plugin._norm_mode(None) == "off"
+    assert plugin._norm_mode("garbage") == "off"  # unknown stays inert
+    # The settings path must carry the coercion through.
+    ctx = FakeCtx({"mode": True})
+    assert plugin._settings(ctx)["mode"] == "on"
+    # And a boolean True must actually reach the hook, not short-circuit it.
+    # `handler(...) is None` alone cannot discriminate: the old "true" coercion
+    # also returned None (guard rejected). Stub decide and prove it was CALLED,
+    # once, with the normalized mode — and never touch the network or roster.
+    calls = []
+
+    def fake_decide(settings, text, *, client=None, source="hook"):
+        calls.append((settings["mode"], text, source))
+        return None, {"outcome": "no_fit"}
+
+    real_decide = plugin.decide
+    plugin.decide = fake_decide
+    try:
+        ctx = FakeCtx({"mode": True, "roster_dir": "/nonexistent-roster"})
+        plugin.register(ctx)
+        handler = ctx.hooks[0][1]
+        assert handler(user_message="build me a document") is None
+    finally:
+        plugin.decide = real_decide
+    assert calls == [("on", "build me a document", "hook")], calls
+    assert plugin._settings(ctx)["mode"] != "true"
+    print("ok  mode: on (YAML 1.1 boolean) não silencia mais o hook")
+
+
+def test_user_agent_sent_on_every_backend():
+    """Cloudflare answers the stdlib default UA with 403 / "error code: 1010".
+
+    That is a bot-fingerprint rejection, not an auth failure, and it fails
+    open — so the router looked enabled and stayed silent on every turn.
+    Each backend must identify the client explicitly.
+    """
+    assert C.USER_AGENT and "Python-urllib" not in C.USER_AGENT, C.USER_AGENT
+    cases = [
+        ("typesafe", {"TYPESAFE_API_KEY": "ts-key"}, "typesafe", _TS_BODY),
+        ("openrouter", {"OPENROUTER_API_KEY": "or-key"}, "openrouter", _OR_BODY),
+        ("gateway", {"AI_GATEWAY_API_KEY": "gw-key"}, "gateway", _GW_BODY),
+    ]
+    for label, keys, backend, body in cases:
+        client, script, _ = _enter(
+            _run_dual(keys, backend=backend, _steps=[("ok", body)])
+        )
+        try:
+            res = client.evaluate({"request": "x"}, _Q)
+            assert res is not None, label
+            _url, headers, _payload = script.calls[0]
+            assert headers.get("user-agent") == C.USER_AGENT, (label, headers)
+        finally:
+            _leave(client)
+    print("ok  User-Agent explícito nos três backends (Cloudflare 1010)")
+
+
 if __name__ == "__main__":
     for fn in (
         test_frontmatter_quoted,
@@ -1213,6 +1281,8 @@ if __name__ == "__main__":
         test_transport_ignores_proxy_env,
         test_payload_cap_fail_open,
         test_normalize_strict_noul,
+        test_mode_yaml11_boolean_not_silent,
+        test_user_agent_sent_on_every_backend,
     ):
         fn()
     print("\ntodos os testes offline passaram")
