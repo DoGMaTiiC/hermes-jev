@@ -1181,11 +1181,25 @@ def test_mode_yaml11_boolean_not_silent():
     ctx = FakeCtx({"mode": True})
     assert plugin._settings(ctx)["mode"] == "on"
     # And a boolean True must actually reach the hook, not short-circuit it.
-    ctx = FakeCtx({"mode": True, "roster_dir": "/nonexistent-roster"})
-    plugin.register(ctx)
-    handler = ctx.hooks[0][1]
-    # roster too small -> silent, but crucially it got PAST the mode gate.
-    assert handler(user_message="build me a document") is None
+    # `handler(...) is None` alone cannot discriminate: the old "true" coercion
+    # also returned None (guard rejected). Stub decide and prove it was CALLED,
+    # once, with the normalized mode — and never touch the network or roster.
+    calls = []
+
+    def fake_decide(settings, text, *, client=None, source="hook"):
+        calls.append((settings["mode"], text, source))
+        return None, {"outcome": "no_fit"}
+
+    real_decide = plugin.decide
+    plugin.decide = fake_decide
+    try:
+        ctx = FakeCtx({"mode": True, "roster_dir": "/nonexistent-roster"})
+        plugin.register(ctx)
+        handler = ctx.hooks[0][1]
+        assert handler(user_message="build me a document") is None
+    finally:
+        plugin.decide = real_decide
+    assert calls == [("on", "build me a document", "hook")], calls
     assert plugin._settings(ctx)["mode"] != "true"
     print("ok  mode: on (YAML 1.1 boolean) não silencia mais o hook")
 
