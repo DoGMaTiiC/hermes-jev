@@ -45,6 +45,22 @@ def _hermes_home() -> Path:
     return Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
 
 
+def _norm_mode(value) -> str:
+    """Normalize the mode scalar to off|auto|on.
+
+    Hermes reads config with a YAML 1.1 resolver, so the documented bare
+    scalar ``mode: on`` arrives as the boolean True (and ``mode: off`` as
+    False), not as a string. Coercing with ``str(True).lower()`` yields
+    "true", which is neither "auto" nor "on", so the hook quietly never
+    fires — the router looks enabled and does nothing. Map booleans back to
+    the words the author wrote; anything unrecognized is inert.
+    """
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    text = str(value or "off").strip().lower()
+    return text if text in ("off", "auto", "on") else "off"
+
+
 def _settings(ctx) -> dict:
     """Read plugin settings with the ticket defaults. Never raises."""
 
@@ -55,7 +71,7 @@ def _settings(ctx) -> dict:
             return default
 
     return {
-        "mode": str(ctx.get_config("mode", "off") or "off").strip().lower(),
+        "mode": _norm_mode(ctx.get_config("mode", "off")),
         "gate": num("gate", 0.30, float),
         "fits": num("fits", 0.40, float),
         "shortlist": num("shortlist", 3, int),

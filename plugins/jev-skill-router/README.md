@@ -78,6 +78,12 @@ Decisions API), or `AI_GATEWAY_API_KEY` (Vercel AI Gateway key) and Hermes ≥
 | `roster_dir`         | `<HERMES_HOME>/skills`                    | Where SKILL.md files are scanned                                                                               |
 | `log_path`           | `<HERMES_HOME>/logs/jev-skill-router.log` | JSONL decision log                                                                                             |
 
+### A note on `mode`
+
+YAML 1.1 parses the bare scalars `on` and `off` as the booleans `true`/`false`, so `mode: on` does not
+reach the plugin as a string. Both spellings are accepted: booleans are mapped back to `on`/`off`, quoted
+strings work as written, and any unrecognized value stays inert (never a surprise half-on state).
+
 ## What leaves your machine
 
 Per eligible turn: the request text plus skill names and one-line

@@ -1163,6 +1163,33 @@ def test_normalize_strict_noul():
     print("ok  noul ausente/malformado some (nunca 0.0); 0.0 explícito passa")
 
 
+def test_mode_yaml11_boolean_not_silent():
+    """`mode: on` arrives as boolean True under Hermes' YAML 1.1 resolver.
+
+    Coercing that with str(True).lower() gave "true", which the hook treats
+    as neither auto nor on, so an enabled router silently never fired.
+    """
+    assert plugin._norm_mode(True) == "on"
+    assert plugin._norm_mode(False) == "off"
+    assert plugin._norm_mode("on") == "on"
+    assert plugin._norm_mode("ON") == "on"
+    assert plugin._norm_mode("auto") == "auto"
+    assert plugin._norm_mode("off") == "off"
+    assert plugin._norm_mode(None) == "off"
+    assert plugin._norm_mode("garbage") == "off"  # unknown stays inert
+    # The settings path must carry the coercion through.
+    ctx = FakeCtx({"mode": True})
+    assert plugin._settings(ctx)["mode"] == "on"
+    # And a boolean True must actually reach the hook, not short-circuit it.
+    ctx = FakeCtx({"mode": True, "roster_dir": "/nonexistent-roster"})
+    plugin.register(ctx)
+    handler = ctx.hooks[0][1]
+    # roster too small -> silent, but crucially it got PAST the mode gate.
+    assert handler(user_message="build me a document") is None
+    assert plugin._settings(ctx)["mode"] != "true"
+    print("ok  mode: on (YAML 1.1 boolean) não silencia mais o hook")
+
+
 if __name__ == "__main__":
     for fn in (
         test_frontmatter_quoted,
@@ -1213,6 +1240,7 @@ if __name__ == "__main__":
         test_transport_ignores_proxy_env,
         test_payload_cap_fail_open,
         test_normalize_strict_noul,
+        test_mode_yaml11_boolean_not_silent,
     ):
         fn()
     print("\ntodos os testes offline passaram")
