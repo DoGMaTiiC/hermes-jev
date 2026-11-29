@@ -34,6 +34,12 @@ DEFAULT_OPENROUTER_MODEL = "~typesafe/jev-latest"
 PROTOCOL_VERSION = "0.0.1"
 SPEC_VERSION = "4"
 
+# Cloudflare fronts the Jev endpoints and answers the stdlib default
+# "Python-urllib/<ver>" agent with 403 / "error code: 1010" — a bot-fingerprint
+# rejection, not an auth failure. Identify the client explicitly, otherwise
+# every call fails open and the router looks enabled while staying silent.
+USER_AGENT = "hermes-jev-skill-router/0.1.0"
+
 RATE_LIMIT_CODES = (429, 529)
 
 # Cap for the per-process response cache: distinct turns each insert one
@@ -407,6 +413,7 @@ class JevClient:
             headers = {
                 "Authorization": f"Bearer {key}",
                 "content-type": "application/json",
+                "User-Agent": USER_AGENT,
             }
         elif backend == "openrouter":
             endpoint = f"{self.openrouter_base_url}/decisions"
@@ -422,6 +429,7 @@ class JevClient:
             headers = {
                 "Authorization": f"Bearer {key}",
                 "content-type": "application/json",
+                "User-Agent": USER_AGENT,
             }
         else:
             endpoint = f"{self.base_url}/evaluation-model"
@@ -436,6 +444,7 @@ class JevClient:
                 "ai-evaluation-model-specification-version": SPEC_VERSION,
                 "ai-model-id": self.model,
                 "content-type": "application/json",
+                "User-Agent": USER_AGENT,
             }
         if self._breaker_open(endpoint):
             logger.debug("jev-skill-router: breaker open for %s; skipping", endpoint)

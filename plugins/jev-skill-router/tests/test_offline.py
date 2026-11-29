@@ -1190,6 +1190,33 @@ def test_mode_yaml11_boolean_not_silent():
     print("ok  mode: on (YAML 1.1 boolean) não silencia mais o hook")
 
 
+def test_user_agent_sent_on_every_backend():
+    """Cloudflare answers the stdlib default UA with 403 / "error code: 1010".
+
+    That is a bot-fingerprint rejection, not an auth failure, and it fails
+    open — so the router looked enabled and stayed silent on every turn.
+    Each backend must identify the client explicitly.
+    """
+    assert C.USER_AGENT and "Python-urllib" not in C.USER_AGENT, C.USER_AGENT
+    cases = [
+        ("typesafe", {"TYPESAFE_API_KEY": "ts-key"}, "typesafe", _TS_BODY),
+        ("openrouter", {"OPENROUTER_API_KEY": "or-key"}, "openrouter", _OR_BODY),
+        ("gateway", {"AI_GATEWAY_API_KEY": "gw-key"}, "gateway", _GW_BODY),
+    ]
+    for label, keys, backend, body in cases:
+        client, script, _ = _enter(
+            _run_dual(keys, backend=backend, _steps=[("ok", body)])
+        )
+        try:
+            res = client.evaluate({"request": "x"}, _Q)
+            assert res is not None, label
+            _url, headers, _payload = script.calls[0]
+            assert headers.get("user-agent") == C.USER_AGENT, (label, headers)
+        finally:
+            _leave(client)
+    print("ok  User-Agent explícito nos três backends (Cloudflare 1010)")
+
+
 if __name__ == "__main__":
     for fn in (
         test_frontmatter_quoted,
@@ -1241,6 +1268,7 @@ if __name__ == "__main__":
         test_payload_cap_fail_open,
         test_normalize_strict_noul,
         test_mode_yaml11_boolean_not_silent,
+        test_user_agent_sent_on_every_backend,
     ):
         fn()
     print("\ntodos os testes offline passaram")
