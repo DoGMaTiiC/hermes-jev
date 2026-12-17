@@ -42,7 +42,7 @@ class StubClient:
 
     def evaluate(self, state, questions):
         self.calls.append((state, questions))
-        answers = self.second if any(k.startswith("fits::") for k in questions) else self.first
+        answers = self.second if any(k.startswith(RT.FITS_PREFIX) for k in questions) else self.first
         if answers is None:
             return None
         return {
@@ -90,16 +90,17 @@ def write_skill(root, dirname, name, desc, body="Body text here."):
 def first_answers(probs, acts=0.9, follow=0.9, prose=0.1):
     return {
         "which": {"probabilities": dict(probs)},
-        "gate::acts_on_user_system": {"probability": acts},
-        "gate::would_follow_documented_procedure": {"probability": follow},
-        "gate::prose_suffices": {"probability": prose},
+        RT.gate_id("acts_on_user_system"): {"probability": acts},
+        RT.gate_id("would_follow_documented_procedure"): {"probability": follow},
+        RT.gate_id("prose_suffices"): {"probability": prose},
     }
 
 
 def second_answers(choice, probs, fits):
+    """`fits` maps name -> probability, listed in shortlist order (ids are positional)."""
     out = {"which": {"choice": choice, "probabilities": dict(probs)}}
-    for name, prob in fits.items():
-        out[f"fits::{name}"] = {"probability": prob}
+    for index, prob in enumerate(fits.values()):
+        out[RT.fits_id(index)] = {"probability": prob}
     return out
 
 
@@ -153,9 +154,9 @@ def test_skip_rules():
 
 def test_gate_mean_inverted():
     answers = {
-        "gate::acts_on_user_system": {"probability": 0.8},
-        "gate::would_follow_documented_procedure": {"probability": 0.6},
-        "gate::prose_suffices": {"probability": 0.9},
+        "gate_acts_on_user_system": {"probability": 0.8},
+        "gate_would_follow_documented_procedure": {"probability": 0.6},
+        "gate_prose_suffices": {"probability": 0.9},
     }
     assert abs(RT.gate_mean(answers) - 0.5) < 1e-9, RT.gate_mean(answers)
     print("ok  gate mean com chave invertida")
@@ -259,9 +260,9 @@ def test_rank_best_chunk_first():
         for n in ("s-a", "s-b", "s-c", "s-d")
     ]
     gate_answers = {
-        "gate::acts_on_user_system": {"probability": 0.9},
-        "gate::would_follow_documented_procedure": {"probability": 0.9},
-        "gate::prose_suffices": {"probability": 0.1},
+        "gate_acts_on_user_system": {"probability": 0.9},
+        "gate_would_follow_documented_procedure": {"probability": 0.9},
+        "gate_prose_suffices": {"probability": 0.1},
     }
     stub = ChunkStub(
         [
@@ -279,6 +280,33 @@ def test_rank_best_chunk_first():
     assert ranked["calls"] == 2, ranked
     assert ranked["shortlist"] == ["s-c"], ranked
     print("ok  shortlist comeca pelo melhor chunk")
+
+
+def test_question_ids_strict_charset():
+    # Strict System One backends (Gemini Decisions) refuse ids outside
+    # ^[A-Za-z0-9_-]{1,64}$ with a 400, which fails the whole turn open.
+    import re
+
+    valid = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+    names = ["plugin:skill", "s" * R.MAX_NAME_CHARS, "has space.dot"]
+    skills = [
+        R.Skill(name=n, description=f"Skill {i}", path=Path(f"/tmp/x/{i}/SKILL.md"))
+        for i, n in enumerate(names)
+    ]
+    probs = {n: 0.3 for n in names}
+    fits = {n: 0.9 for n in names}
+    stub = StubClient(
+        first=first_answers(probs),
+        second=second_answers(names[1], {names[1]: 0.8}, fits),
+        confidence={"which": 0.8},
+    )
+    res = RT.suggest(stub, "do the thing", skills)
+    assert len(stub.calls) == 2, stub.calls
+    for _, questions in stub.calls:
+        bad = [qid for qid in questions if not valid.match(qid)]
+        assert not bad, bad
+    assert res is not None and res.skill == names[1], res
+    print("ok  ids das perguntas cabem em [A-Za-z0-9_-]{1,64}")
 
 
 def test_rank_discards_unknown():
@@ -1178,6 +1206,7 @@ if __name__ == "__main__":
         test_suggest_fits_below,
         test_suggest_fail_open,
         test_rank_best_chunk_first,
+        test_question_ids_strict_charset,
         test_rank_discards_unknown,
         test_roster_no_cap,
         test_register_hook_and_command,

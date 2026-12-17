@@ -81,10 +81,10 @@ def main() -> int:
                         "probabilities": which.get("probabilities"),
                         "confidence": (answers.get("confidence") or {}).get("which"),
                         "fits": {
-                            n: (answers["answers"].get(f"fits::{n}") or {}).get(
-                                "probability"
-                            )
-                            for n in names
+                            n: (
+                                answers["answers"].get(router_mod.fits_id(i)) or {}
+                            ).get("probability")
+                            for i, n in enumerate(names)
                         },
                     }
             shipped = router_mod.suggest(client, request, skills)
