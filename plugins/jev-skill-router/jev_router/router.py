@@ -49,6 +49,21 @@ GATE_QUESTIONS = {
 }
 INVERTED = {"prose_suffices"}
 
+# Question ids are keys only (the model never sees them). Strict System One
+# backends (e.g. Gemini Decisions) refuse anything outside 1-64 chars of
+# [A-Za-z0-9_-], so ids carry no `::` and never embed a skill name.
+GATE_PREFIX = "gate_"
+FITS_PREFIX = "fits_"
+
+
+def gate_id(key: str) -> str:
+    return f"{GATE_PREFIX}{key}"
+
+
+def fits_id(index: int) -> str:
+    """Positional id for the shortlist's `index`-th candidate."""
+    return f"{FITS_PREFIX}{index}"
+
 
 @dataclass
 class Result:
@@ -115,11 +130,11 @@ def gate_mean(answers: dict) -> float:
     threshold) instead of a partial mean that could pass it.
     """
     answers = answers or {}
-    if any(f"gate::{key}" not in answers for key in GATE_QUESTIONS):
+    if any(gate_id(key) not in answers for key in GATE_QUESTIONS):
         return 0.0
     values = []
     for key in GATE_QUESTIONS:
-        row = answers.get(f"gate::{key}") or {}
+        row = answers.get(gate_id(key)) or {}
         value = float(row.get("probability") or 0.0)
         values.append(1.0 - value if key in INVERTED else value)
     return sum(values) / len(values) if values else 0.0
@@ -157,7 +172,7 @@ def rank_wide(
         }
         if index == 0:
             for key, text in GATE_QUESTIONS.items():
-                questions[f"gate::{key}"] = {"type": "boolean", "instructions": text}
+                questions[gate_id(key)] = {"type": "boolean", "instructions": text}
         result = client.evaluate(state, questions)
         calls += 1
         if result is None:
@@ -221,8 +236,8 @@ def rerank_questions(
             "criteria": criteria,
         }
     }
-    for name in names:
-        questions[f"fits::{name}"] = {
+    for index, name in enumerate(names):
+        questions[fits_id(index)] = {
             "type": "boolean",
             "instructions": (
                 f"Does the skill '{name}' do the specific thing the user's request asks "
@@ -265,7 +280,8 @@ def suggest(
     confidence = float((result.get("confidence") or {}).get("which") or 0.0)
     if not chosen or chosen == NONE_OPTION or chosen not in by_name:
         return None
-    fits = float((answers.get(f"fits::{chosen}") or {}).get("probability") or 0.0)
+    fits_row = answers.get(fits_id(names.index(chosen))) if chosen in names else None
+    fits = float((fits_row or {}).get("probability") or 0.0)
     if fits < fits_threshold:
         return None
 

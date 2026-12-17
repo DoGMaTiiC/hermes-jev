@@ -46,7 +46,7 @@ class StubClient:
 
     def evaluate(self, state, questions):
         self.calls.append((state, questions))
-        answers = self.second if any(k.startswith("fits::") for k in questions) else self.first
+        answers = self.second if any(k.startswith(RT.FITS_PREFIX) for k in questions) else self.first
         if answers is None:
             return None
         return {"answers": answers, "confidence": {}, "cost": "0",
@@ -89,28 +89,28 @@ def _skills():
 def _first(probs, acts=0.9, follow=0.9, prose=0.1):
     return {
         "which": {"probabilities": dict(probs)},
-        "gate::acts_on_user_system": {"probability": acts},
-        "gate::would_follow_documented_procedure": {"probability": follow},
-        "gate::prose_suffices": {"probability": prose},
+        "gate_acts_on_user_system": {"probability": acts},
+        "gate_would_follow_documented_procedure": {"probability": follow},
+        "gate_prose_suffices": {"probability": prose},
     }
 
 
 def _second(choice, probs, fits):
     out = {"which": {"choice": choice, "probabilities": dict(probs)}}
-    for name, prob in fits.items():
-        out[f"fits::{name}"] = {"probability": prob}
+    for index, prob in enumerate(fits.values()):  # shortlist order
+        out[RT.fits_id(index)] = {"probability": prob}
     return out
 
 
 def test_gate_mean_silent_without_evidence():
     assert RT.gate_mean({}) == 0.0, RT.gate_mean({})
     assert RT.gate_mean(None) == 0.0
-    partial = {"gate::acts_on_user_system": {"probability": 0.99}}
+    partial = {"gate_acts_on_user_system": {"probability": 0.99}}
     assert RT.gate_mean(partial) == 0.0, RT.gate_mean(partial)
     full = {
-        "gate::acts_on_user_system": {"probability": 0.8},
-        "gate::would_follow_documented_procedure": {"probability": 0.6},
-        "gate::prose_suffices": {"probability": 0.9},
+        "gate_acts_on_user_system": {"probability": 0.8},
+        "gate_would_follow_documented_procedure": {"probability": 0.6},
+        "gate_prose_suffices": {"probability": 0.9},
     }
     assert abs(RT.gate_mean(full) - 0.5) < 1e-9, RT.gate_mean(full)
     print("ok  gate_mean sem evidencia silencia, cheio inalterado")
